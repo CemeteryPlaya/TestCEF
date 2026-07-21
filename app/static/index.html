@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wallet Service — консоль</title>
+<style>
+  :root {
+    --bg: #0f1115; --panel: #171a21; --border: #262b36; --text: #e6e9ef;
+    --muted: #8b93a7; --accent: #4c8bf5; --ok: #2ecc71; --err: #ff5c5c;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    line-height: 1.5;
+  }
+  header {
+    padding: 20px 24px; border-bottom: 1px solid var(--border);
+    display: flex; align-items: baseline; gap: 12px;
+  }
+  header h1 { font-size: 18px; margin: 0; }
+  header span { color: var(--muted); font-size: 13px; }
+  main {
+    max-width: 1100px; margin: 0 auto; padding: 24px;
+    display: grid; grid-template-columns: 1fr 1fr; gap: 20px;
+  }
+  .full { grid-column: 1 / -1; }
+  section {
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 10px; padding: 18px;
+  }
+  h2 { font-size: 14px; margin: 0 0 14px; text-transform: uppercase;
+       letter-spacing: .05em; color: var(--muted); }
+  label { display: block; font-size: 13px; color: var(--muted); margin: 10px 0 4px; }
+  input, select {
+    width: 100%; padding: 9px 11px; background: #0f1218; color: var(--text);
+    border: 1px solid var(--border); border-radius: 7px; font-size: 14px;
+    font-family: inherit;
+  }
+  input:focus, select:focus { outline: none; border-color: var(--accent); }
+  .row { display: flex; gap: 10px; }
+  .row > * { flex: 1; }
+  button {
+    margin-top: 14px; padding: 9px 16px; background: var(--accent); color: #fff;
+    border: none; border-radius: 7px; font-size: 14px; font-weight: 600;
+    cursor: pointer;
+  }
+  button:hover { filter: brightness(1.08); }
+  button.ghost { background: transparent; border: 1px solid var(--border); color: var(--text); }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--border); }
+  th { color: var(--muted); font-weight: 500; }
+  td.mono, .mono { font-family: var(--mono); font-size: 12px; }
+  .bal { font-family: var(--mono); font-weight: 600; }
+  .pill { font-size: 11px; padding: 2px 8px; border-radius: 20px; background: #222836; color: var(--muted); }
+  .pill.in { color: var(--ok); } .pill.out { color: var(--err); }
+  .hint { color: var(--muted); font-size: 12px; margin-top: 6px; }
+  #log {
+    grid-column: 1 / -1; background: #0b0d12; border: 1px solid var(--border);
+    border-radius: 10px; padding: 14px 16px; font-family: var(--mono); font-size: 12.5px;
+    max-height: 260px; overflow: auto; white-space: pre-wrap;
+  }
+  .log-line { padding: 3px 0; border-bottom: 1px solid #14171f; }
+  .log-ok { color: var(--ok); } .log-err { color: var(--err); }
+  a.copy { color: var(--accent); cursor: pointer; font-size: 11px; margin-left: 6px; }
+  @media (max-width: 760px) { main { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Wallet Service</h1>
+  <span>консоль для ручной проверки · <a href="/docs" style="color:var(--accent)">/docs</a></span>
+</header>
+
+<main>
+  <section>
+    <h2>Создать кошелёк</h2>
+    <label>Метка (необязательно)</label>
+    <input id="w-label" placeholder="например, alice">
+    <button onclick="createWallet()">Создать</button>
+  </section>
+
+  <section>
+    <h2>Пополнить</h2>
+    <label>Кошелёк</label>
+    <select id="dep-wallet"></select>
+    <div class="row">
+      <div><label>Сумма</label><input id="dep-amount" placeholder="100.00"></div>
+      <div><label>Idempotency-Key (необяз.)</label><input id="dep-key" placeholder="dep-42"></div>
+    </div>
+    <button onclick="deposit()">Пополнить</button>
+  </section>
+
+  <section class="full">
+    <h2>Перевод</h2>
+    <div class="row">
+      <div><label>Откуда</label><select id="tr-from"></select></div>
+      <div><label>Куда</label><select id="tr-to"></select></div>
+      <div><label>Сумма</label><input id="tr-amount" placeholder="30.00"></div>
+      <div><label>Idempotency-Key (необяз.)</label><input id="tr-key" placeholder="tr-7"></div>
+    </div>
+    <button onclick="transfer()">Перевести</button>
+  </section>
+
+  <section class="full">
+    <h2 style="display:flex;justify-content:space-between;align-items:center">
+      Кошельки
+      <button class="ghost" style="margin:0;padding:5px 12px" onclick="refresh()">Обновить</button>
+    </h2>
+    <table>
+      <thead><tr><th>ID</th><th>Метка</th><th>Баланс</th><th></th></tr></thead>
+      <tbody id="wallets"></tbody>
+    </table>
+  </section>
+
+  <section class="full" id="detail-wrap" style="display:none">
+    <h2>Операции: <span id="detail-id" class="mono"></span></h2>
+    <table>
+      <thead><tr><th>Тип</th><th>Сумма</th><th>Контрагент</th><th>Время</th></tr></thead>
+      <tbody id="operations"></tbody>
+    </table>
+  </section>
+
+  <div id="log"></div>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let wallets = [];
+
+function log(method, path, status, body) {
+  const ok = status >= 200 && status < 300;
+  const line = document.createElement('div');
+  line.className = 'log-line ' + (ok ? 'log-ok' : 'log-err');
+  line.textContent = `${method} ${path} → ${status}  ${typeof body === 'string' ? body : JSON.stringify(body)}`;
+  $('log').prepend(line);
+}
+
+async function api(method, path, body, headers = {}) {
+  const opts = { method, headers: { ...headers } };
+  if (body !== undefined) {
+    opts.headers['Content-Type'] = 'application/json';
+    opts.body = JSON.stringify(body);
+  }
+  let res, data;
+  try {
+    res = await fetch(path, opts);
+    const text = await res.text();
+    try { data = JSON.parse(text); } catch { data = text; }
+  } catch (e) {
+    log(method, path, 'network error', e.message);
+    throw e;
+  }
+  log(method, path, res.status, data);
+  return { status: res.status, data };
+}
+
+function short(id) { return id.slice(0, 8) + '…'; }
+
+async function refresh() {
+  const { data } = await api('GET', '/wallets');
+  wallets = Array.isArray(data) ? data : [];
+  const rows = wallets.map(w => `
+    <tr>
+      <td class="mono">${w.id}</td>
+      <td>${w.label ?? '—'}</td>
+      <td class="bal">${w.balance}</td>
+      <td><a class="copy" onclick="viewWallet('${w.id}')">операции →</a></td>
+    </tr>`).join('');
+  $('wallets').innerHTML = rows || '<tr><td colspan="4" class="hint">пусто</td></tr>';
+  fillSelects();
+}
+
+function fillSelects() {
+  const opts = wallets.map(w =>
+    `<option value="${w.id}">${w.label ? w.label + ' · ' : ''}${short(w.id)} (${w.balance})</option>`
+  ).join('');
+  for (const sel of ['dep-wallet', 'tr-from', 'tr-to']) {
+    const cur = $(sel).value;
+    $(sel).innerHTML = opts;
+    if (cur) $(sel).value = cur;
+  }
+}
+
+async function createWallet() {
+  const label = $('w-label').value.trim();
+  await api('POST', '/wallets', { label: label || null });
+  $('w-label').value = '';
+  await refresh();
+}
+
+async function deposit() {
+  const id = $('dep-wallet').value;
+  if (!id) return;
+  const headers = {};
+  const key = $('dep-key').value.trim();
+  if (key) headers['Idempotency-Key'] = key;
+  await api('POST', `/wallets/${id}/deposit`, { amount: $('dep-amount').value.trim() }, headers);
+  await refresh();
+  if ($('detail-id').textContent === id) viewWallet(id);
+}
+
+async function transfer() {
+  const headers = {};
+  const key = $('tr-key').value.trim();
+  if (key) headers['Idempotency-Key'] = key;
+  await api('POST', '/transfers', {
+    from_wallet: $('tr-from').value,
+    to_wallet: $('tr-to').value,
+    amount: $('tr-amount').value.trim(),
+  }, headers);
+  await refresh();
+}
+
+async function viewWallet(id) {
+  const { data } = await api('GET', `/wallets/${id}?limit=50`);
+  if (!data || !data.operations) return;
+  $('detail-wrap').style.display = 'block';
+  $('detail-id').textContent = id;
+  $('operations').innerHTML = data.operations.map(o => {
+    const cls = o.type === 'transfer_in' || o.type === 'deposit' ? 'in' : 'out';
+    return `<tr>
+      <td><span class="pill ${cls}">${o.type}</span></td>
+      <td class="bal">${o.amount}</td>
+      <td class="mono">${o.related_wallet_id ? short(o.related_wallet_id) : '—'}</td>
+      <td class="hint">${new Date(o.created_at).toLocaleString()}</td>
+    </tr>`;
+  }).join('') || '<tr><td colspan="4" class="hint">операций нет</td></tr>';
+}
+
+refresh();
+</script>
+</body>
+</html>
